@@ -1,0 +1,55 @@
+# --- credentials / local settings (never commit) ---
+.env
+.env.*
+!.env.example
+cards.csv
+accounts*.xlsx
+accounts*.csv
+!templates/accounts_template.csv
+!release/accounts_template.csv
+config/portal_config.json
+release/portal_config.json
+*.pem
+*.key
+
+# --- build output ---
+build/
+dist/
+release/*.exe
+downloads/
+*.spec.bak
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.buildvenv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Node ---
+node_modules/
+package-lock.json
+
+# --- separate project with its own git repo (sms-otp-system) ---
+OTP_Service/
+otp_recent_endpoint.patch
+
+# --- large local build trees under extras/ ---
+extras/pdf_converter/app/
+extras/pdf_converter/build/
+extras/pdf_converter/dist/
+extras/pdf_converter/.buildvenv/
+extras/pdf_converter/.claude/
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/
+.claude/
+*.log
+
+# real customer statements / sample PDFs (may contain personal data)
+*.pdf

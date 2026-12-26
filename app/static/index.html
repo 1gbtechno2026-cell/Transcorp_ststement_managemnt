@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcorp Card Statement</title>
+<style>
+  :root { --brand:#0B4F8A; --bg:#f4f6f9; --card:#fff; --text:#1d2733; --muted:#6b7785; --line:#e3e8ee; --ok:#1a7f37; --err:#c62828; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--brand); color:#fff; padding:16px 24px; }
+  header h1 { margin:0; font-size:20px; } header p { margin:2px 0 0; opacity:.8; font-size:13px; }
+  main { max-width:1000px; margin:20px auto; padding:0 16px; }
+  .tabs { display:flex; gap:4px; margin-bottom:-1px; }
+  .tab { padding:10px 18px; border:1px solid var(--line); border-bottom:none; background:#e9edf2; border-radius:8px 8px 0 0; cursor:pointer; font-weight:600; color:var(--muted); }
+  .tab.active { background:var(--card); color:var(--brand); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:0 8px 8px 8px; padding:20px; display:none; }
+  .panel.active { display:block; }
+  .row { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; margin-bottom:14px; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; font-weight:600; }
+  input, select { padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:14px; min-width:160px; }
+  button { padding:9px 16px; border:none; border-radius:6px; background:var(--brand); color:#fff; font-weight:600; cursor:pointer; font-size:14px; }
+  button.ghost { background:#eef3f9; color:var(--brand); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .presets { display:flex; gap:6px; flex-wrap:wrap; }
+  .presets button { padding:6px 10px; font-size:12px; }
+  .note { font-size:13px; color:var(--muted); margin:0 0 14px; }
+  .err { color:var(--err); } .ok { color:var(--ok); }
+  pre.log { background:#0f1720; color:#cfe3f5; padding:12px; border-radius:6px; font-size:12px; max-height:260px; overflow:auto; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  th { background:#f2f5f9; font-size:12px; color:var(--muted); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:14px 0; }
+  .summary div { border:1px solid var(--line); border-radius:6px; padding:10px; }
+  .summary span { display:block; font-size:11px; color:var(--muted); }
+  .summary b { font-size:16px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .chip { background:#eef3f9; color:var(--brand); padding:3px 9px; border-radius:12px; font-size:12px; }
+  a { color:var(--brand); }
+  .scroll { overflow-x:auto; }
+</style>
+</head>
+<body>
+<header><h1>Transcorp Card Statement</h1><p>Download card statements by date range</p></header>
+<main>
+  <div class="tabs">
+    <div class="tab active" data-tab="portal">Fetch from portal</div>
+    <div class="tab" data-tab="file">From CSV / Excel</div>
+  </div>
+
+  <!-- PORTAL -->
+  <section class="panel active" id="portal">
+    <p class="note">Logs in to the Transcorp portal for each card in <code>cards.csv</code> (card number = user ID) and downloads the statement for the selected dates. A browser window opens. Complete any captcha or OTP there.</p>
+    <div id="portalStatus" class="note">Checking setup…</div>
+    <div class="row">
+      <label>From<input type="date" id="pFrom"></label>
+      <label>To<input type="date" id="pTo"></label>
+      <div class="presets" data-from="pFrom" data-to="pTo"></div>
+    </div>
+    <div class="row"><button id="fetchBtn">Download statements</button></div>
+    <pre class="log" id="log" hidden></pre>
+    <h3>Downloaded files</h3>
+    <div class="scroll"><table><thead><tr><th>File</th><th>Modified</th><th class="num">Size</th></tr></thead><tbody id="files"></tbody></table></div>
+  </section>
+
+  <!-- FILE -->
+  <section class="panel" id="file">
+    <p class="note">Upload a transaction export (.csv / .xlsx), pick a card and date range, then download a formatted PDF statement.</p>
+    <div class="row">
+      <label>Transactions file<input type="file" id="fileInput" accept=".csv,.xlsx,.xlsm"></label>
+    </div>
+    <div id="uploadInfo" class="note"></div>
+    <div id="filters" hidden>
+      <div class="row">
+        <label>Card<select id="cardSel"></select></label>
+        <label>From<input type="date" id="fFrom"></label>
+        <label>To<input type="date" id="fTo"></label>
+        <div class="presets" data-from="fFrom" data-to="fTo"></div>
+      </div>
+      <div class="row">
+        <button id="previewBtn" class="ghost">Preview</button>
+        <button id="pdfBtn">Download PDF</button>
+      </div>
+      <div id="preview"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const money = v => v == null ? '-' : Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(m); }
+  return r.json();
+}
+
+// Tabs
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab, .panel').forEach(e => e.classList.remove('active'));
+  t.classList.add('active'); $(t.dataset.tab).classList.add('active');
+});
+
+// Date presets
+const PRESETS = {
+  'This month': () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth(), 1), n]; },
+  'Last month': () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth(), 0)]; },
+  'Last 3 months': () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth() - 3, n.getDate() + 1), n]; },
+  'Last 6 months': () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth() - 6, n.getDate() + 1), n]; },
+};
+document.querySelectorAll('.presets').forEach(box => {
+  for (const [name, fn] of Object.entries(PRESETS)) {
+    const b = document.createElement('button'); b.className = 'ghost'; b.textContent = name; b.type = 'button';
+    b.onclick = () => { const [a, z] = fn(); $(box.dataset.from).value = iso(a); $(box.dataset.to).value = iso(z); };
+    box.appendChild(b);
+  }
+});
+function checkRange(f, t) {
+  if (!$(f).value || !$(t).value) throw new Error('Select both From and To dates.');
+  if ($(f).value > $(t).value) throw new Error("'From' date must be on or before 'To' date.");
+}
+{ const [a, z] = PRESETS['Last month'](); $('pFrom').value = iso(a); $('pTo').value = iso(z); }
+
+// ---- Portal ----
+async function loadStatus() {
+  const s = await api('/api/portal/status');
+  if (s.error) { $('portalStatus').innerHTML = `<span class="err">Setup needed: ${esc(s.error)}</span>`; $('fetchBtn').disabled = true; return; }
+  $('portalStatus').innerHTML = `<span class="ok">${s.cards.length} card(s) ready:</span> <span class="chips" style="display:inline-flex">${s.cards.map(c => `<span class="chip">${esc(c)}</span>`).join('')}</span>`;
+  $('fetchBtn').disabled = false;
+}
+async function loadFiles() {
+  const files = await api('/api/files');
+  $('files').innerHTML = files.length ? files.map(f =>
+    `<tr><td><a href="/api/files/${encodeURI(f.path)}">${esc(f.path)}</a></td><td>${esc(f.modified.replace('T', ' '))}</td><td class="num">${(f.size / 1024).toFixed(1)} KB</td></tr>`
+  ).join('') : '<tr><td colspan="3" class="note">No files yet.</td></tr>';
+}
+$('fetchBtn').onclick = async () => {
+  try { checkRange('pFrom', 'pTo'); } catch (e) { return alert(e.message); }
+  $('fetchBtn').disabled = true; $('log').hidden = false; $('log').textContent = 'Starting…\n';
+  try {
+    const { job_id } = await api('/api/portal/fetch', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ date_from: $('pFrom').value, date_to: $('pTo').value }) });
+    const poll = async () => {
+      const j = await api(`/api/portal/jobs/${job_id}`);
+      $('log').textContent = j.log.join('\n'); $('log').scrollTop = $('log').scrollHeight;
+      if (j.state === 'running') return setTimeout(poll, 1500);
+      $('fetchBtn').disabled = false; loadFiles();
+    };
+    poll();
+  } catch (e) { $('log').textContent += 'ERROR: ' + e.message; $('fetchBtn').disabled = false; }
+};
+loadStatus().catch(e => $('portalStatus').textContent = e.message);
+loadFiles().catch(() => {});
+
+// ---- File ----
+let uploadId = null;
+$('fileInput').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('uploadInfo').textContent = 'Reading file…'; $('filters').hidden = true; $('preview').innerHTML = '';
+  const fd = new FormData(); fd.append('file', f);
+  try {
+    const r = await api('/api/upload', { method: 'POST', body: fd });
+    uploadId = r.upload_id;
+    $('cardSel').innerHTML = r.cards.map(c => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join('');
+    $('fFrom').value = r.min_date; $('fTo').value = r.max_date;
+    $('uploadInfo').innerHTML = `<span class="ok">${r.count} transactions, ${r.cards.length} card(s), ${r.min_date} to ${r.max_date}</span>` +
+      (r.warnings.length ? `<br><span class="err">${r.warnings.map(esc).join('<br>')}</span>` : '');
+    $('filters').hidden = false;
+  } catch (err) { $('uploadInfo').innerHTML = `<span class="err">${esc(err.message)}</span>`; }
+};
+function qs() {
+  checkRange('fFrom', 'fTo');
+  return new URLSearchParams({ upload_id: uploadId, card: $('cardSel').value, date_from: $('fFrom').value, date_to: $('fTo').value });
+}
+$('previewBtn').onclick = async () => {
+  try {
+    const s = await api('/api/statement?' + qs());
+    $('preview').innerHTML = `
+      <div class="summary">
+        <div><span>Card</span><b>${esc(s.card_number)}</b></div>
+        <div><span>Opening balance</span><b>${money(s.opening_balance)}</b></div>
+        <div><span>Total credits</span><b>${money(s.total_credit)}</b></div>
+        <div><span>Total debits</span><b>${money(s.total_debit)}</b></div>
+        <div><span>Closing balance</span><b>${money(s.closing_balance)}</b></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Date</th><th>Description</th><th>Reference</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead><tbody>
+      ${s.transactions.map(t => `<tr><td>${t.date}</td><td>${esc(t.description)}</td><td>${esc(t.reference)}</td>
+        <td class="num">${t.debit ? money(t.debit) : ''}</td><td class="num">${t.credit ? money(t.credit) : ''}</td><td class="num">${money(t.balance)}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="note">No transactions in this period.</td></tr>'}
+      </tbody></table></div>`;
+  } catch (e) { $('preview').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+};
+$('pdfBtn').onclick = () => { try { window.location = '/api/statement/pdf?' + qs(); } catch (e) { alert(e.message); } };
+</script>
+</body>
+</html>
